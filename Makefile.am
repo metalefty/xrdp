@@ -56,6 +56,7 @@ endif
 SUBDIRS = \
   third_party \
   third_party/tomlc99 \
+  third_party/tomlc17 \
   common \
   vnc \
   xup \

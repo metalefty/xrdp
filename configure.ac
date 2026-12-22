@@ -716,6 +716,7 @@ AC_CONFIG_FILES([
   xup/Makefile
   third_party/Makefile
   third_party/tomlc99/Makefile
+  third_party/tomlc17/Makefile
   xrdp_accel_assist/Makefile
 
 ])

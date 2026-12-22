@@ -14,6 +14,7 @@ config.sub
 configure
 depcomp
 .deps/
+.dirstamp
 fontutils/xrdp-dumpfv1
 fontutils/xrdp-mkfv1
 genkeymap/xrdp-genkeymap
