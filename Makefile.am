@@ -55,7 +55,6 @@ endif
 # This should not be dictionary order but build order
 SUBDIRS = \
   third_party \
-  third_party/tomlc99 \
   third_party/tomlc17 \
   common \
   vnc \
