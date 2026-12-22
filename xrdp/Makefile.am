@@ -15,7 +15,7 @@ AM_CPPFLAGS = $(OPENSSL_CFLAGS) \
   -I$(top_srcdir)/libipm \
   -I$(top_srcdir)/libxrdp \
   -I$(top_srcdir)/third_party \
-  -I$(top_srcdir)/third_party/tomlc99
+  -I$(top_srcdir)/third_party/tomlc17/src
 
 XRDP_EXTRA_LIBS = $(OPENSSL_LIBS)
 XRDP_EXTRA_SOURCES =
@@ -97,7 +97,7 @@ xrdp_LDADD = \
   $(top_builddir)/common/libcommon.la \
   $(top_builddir)/libipm/libipm.la \
   $(top_builddir)/libxrdp/libxrdp.la \
-  $(top_builddir)/third_party/tomlc99/libtoml.la \
+  $(top_builddir)/third_party/tomlc17/libtomlc17.la \
   $(IMLIB2_LIBS) \
   $(XRDP_EXTRA_LIBS)
 

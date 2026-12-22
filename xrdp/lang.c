@@ -29,7 +29,7 @@
 #include "ms-rdpbcgr.h"
 #include "log.h"
 #include "string_calls.h"
-#include "toml.h"
+#include "tomlc17.h"
 
 // Macro to return 0..15 for a valid isxdigit() character
 #define XDIGIT_TO_VAL(d) (\
@@ -220,12 +220,12 @@ is_valid_unicode_char(const char *val, char32_t *chr)
  * keymap must be cleared before calling this function
  */
 static int
-km_read_section(toml_table_t *tfile, const char *section_name,
+km_read_section(toml_datum_t tfile, const char *section_name,
                 struct xrdp_key_info *keymap)
 {
-    toml_table_t *section = toml_table_in(tfile, section_name);
+    toml_datum_t section = toml_get(tfile, section_name);
 
-    if (section == NULL)
+    if (section.type != TOML_TABLE)
     {
         LOG(LOG_LEVEL_WARNING, "Section [%s] not found in keymap file",
             section_name);
@@ -233,12 +233,14 @@ km_read_section(toml_table_t *tfile, const char *section_name,
     else
     {
         const char *key;
-        toml_datum_t  val;
+        toml_datum_t val;
+        char *str;
         int i;
         char *p;
         const char *unicode_str;
-        for (i = 0 ; (key = toml_key_in(section, i)) != NULL; ++i)
+        for (i = 0 ; i < section.u.tab.size; ++i)
         {
+            key = section.u.tab.key[i];
             // Get a scancode index from the key if possible
             int sindex = key_to_scancode_index(key);
             if (sindex < 0)
@@ -248,20 +250,21 @@ km_read_section(toml_table_t *tfile, const char *section_name,
                     key, section_name);
                 continue;
             }
-            val = toml_string_in(section, key);
-            if (!val.ok)
+            val = section.u.tab.value[i];
+            if (val.type != TOML_STRING)
             {
                 LOG(LOG_LEVEL_WARNING,
                     "Can't read value for [%s]:%s in keymap file",
                     section_name, key);
                 continue;
             }
+            str = g_strdup(val.u.s);
 
             // Does the value contain a unicode character?
-            if ((p = strchr(val.u.s, ':')) != NULL)
+            if ((p = strchr(str, ':')) != NULL)
             {
                 unicode_str = (p + 1);
-                *p = '\0'; // val is a copy, writeable by us
+                *p = '\0'; // str is a copy, writeable by us
             }
             else
             {
@@ -270,7 +273,7 @@ km_read_section(toml_table_t *tfile, const char *section_name,
 
             /* Parse both values and add them to the keymap, logging any
              * errors */
-            if (!is_valid_keysym(val.u.s, &keymap[sindex].sym))
+            if (!is_valid_keysym(str, &keymap[sindex].sym))
             {
                 LOG(LOG_LEVEL_WARNING,
                     "Can't read KeySym for [%s]:%s in keymap file",
@@ -285,7 +288,7 @@ km_read_section(toml_table_t *tfile, const char *section_name,
                     section_name, key);
             }
 
-            free(val.u.s);
+            free(str);
         }
     }
 
@@ -336,20 +339,21 @@ get_keymaps(int keylayout, struct xrdp_keymap *keymap)
  * @param general result (initialised to defaults)
  */
 static void
-parse_km_general(toml_table_t *tfile, struct km_general *general)
+parse_km_general(toml_datum_t tfile, struct km_general *general)
 {
-    toml_table_t *section;
+    toml_datum_t section = toml_get(tfile, "General");
 
-    if (tfile != NULL && (section = toml_table_in(tfile, "General")) != NULL)
+    if (section.type == TOML_TABLE)
     {
         toml_datum_t d;
-        if ((d = toml_int_in(section, "version")).ok)
+        if ((d = toml_get(section, "version")).type == TOML_INT64)
         {
-            general->version = d.u.i;
+            general->version = d.u.int64;
         }
-        if ((d = toml_bool_in(section, "caps_lock_supported")).ok)
+        if ((d = toml_get(section, "caps_lock_supported")).type ==
+                TOML_BOOLEAN)
         {
-            general->caps_lock_supported = d.u.b;
+            general->caps_lock_supported = d.u.boolean;
         }
     }
 }
@@ -367,8 +371,7 @@ km_load_file_general(const char *filename, int quiet,
                      struct km_general *general)
 {
     FILE *fp;
-    toml_table_t *tfile;
-    char errbuf[200];
+    toml_result_t result;
     int rv = 1;
 
     *general = km_general_default;
@@ -383,22 +386,22 @@ km_load_file_general(const char *filename, int quiet,
     }
     else
     {
-        tfile = toml_parse_file(fp, errbuf, sizeof(errbuf));
+        result = toml_parse_file_named(fp, filename);
         fclose(fp);
-        if (tfile == NULL)
+        if (!result.ok)
         {
             if (!quiet)
             {
                 LOG(LOG_LEVEL_ERROR, "Error in keymap file %s - %s",
-                    filename, errbuf);
+                    filename, result.errmsg);
             }
         }
         else
         {
-            parse_km_general(tfile, general);
+            parse_km_general(result.toptab, general);
             rv = 0;
-            toml_free(tfile);
         }
+        toml_free(result);
     }
 
     return rv;
@@ -429,8 +432,8 @@ int
 km_load_file(const char *filename, struct xrdp_keymap *keymap)
 {
     FILE *fp;
-    toml_table_t *tfile;
-    char errbuf[200];
+    toml_result_t result;
+    toml_datum_t tfile;
     int rv = 0;
     struct km_general general = km_general_default;
 
@@ -438,18 +441,21 @@ km_load_file(const char *filename, struct xrdp_keymap *keymap)
     {
         LOG(LOG_LEVEL_ERROR, "Error loading keymap file %s (%s)",
             filename, g_get_strerror());
-        rv = 1;
+        return 1;
     }
-    else if ((tfile = toml_parse_file(fp, errbuf, sizeof(errbuf))) == NULL)
+
+    result = toml_parse_file_named(fp, filename);
+    fclose(fp);
+    if (!result.ok)
     {
-        LOG(LOG_LEVEL_ERROR, "Error in keymap file %s - %s", filename, errbuf);
-        fclose(fp);
+        LOG(LOG_LEVEL_ERROR, "Error in keymap file %s - %s",
+            filename, result.errmsg);
         rv = 1;
     }
     else
     {
         LOG(LOG_LEVEL_INFO, "Loading keymap file %s", filename);
-        fclose(fp);
+        tfile = result.toptab;
 
         /* Clear the whole keymap */
         memset(keymap, 0, sizeof(*keymap));
@@ -487,9 +493,8 @@ km_load_file(const char *filename, struct xrdp_keymap *keymap)
         {
             keymap->keys_numlock[i - SCANCODE_MIN_NUMLOCK] = keys_numlock[i];
         }
-
-        toml_free(tfile);
     }
+    toml_free(result);
 
     return rv;
 }
@@ -505,37 +510,38 @@ km_load_file(const char *filename, struct xrdp_keymap *keymap)
  * @return != 0 for a successful lookup
  */
 static int
-lookup_keylayout(int keylayout,
-                 toml_table_t *table,
+lookup_keylayout(int keylayout, toml_datum_t table,
                  char rdp_layout[], unsigned int rdp_layout_len)
 {
     int i;
     const char *key;
     toml_datum_t datum;
-    toml_array_t *arr;
 
-    for (i = 0 ; (key = toml_key_in(table, i)) != NULL ; ++i)
+    for (i = 0 ; i < table.u.tab.size ; ++i)
     {
-        if ((datum = toml_int_in(table, key)).ok)
+        key = table.u.tab.key[i];
+        datum = table.u.tab.value[i];
+        if (datum.type == TOML_INT64)
         {
             /* It's an integer */
-            if ((int)datum.u.i == keylayout)
+            if ((int)datum.u.int64 == keylayout)
             {
                 strlcpy(rdp_layout, key, rdp_layout_len);
                 return 1;
             }
         }
-        else if ((arr = toml_array_in(table, key)) != NULL)
+        else if (datum.type == TOML_ARRAY)
         {
             /* It's an array */
-            int nelem = toml_array_nelem(arr);
+            int nelem = datum.u.arr.size;
             int j;
             for (j = 0 ; j < nelem; ++j)
             {
-                if ((datum = toml_int_at(arr, j)).ok)
+                toml_datum_t elem = datum.u.arr.elem[j];
+                if (elem.type == TOML_INT64)
                 {
                     /* It's an integer */
-                    if ((int)datum.u.i == keylayout)
+                    if ((int)elem.u.int64 == keylayout)
                     {
                         strlcpy(rdp_layout, key, rdp_layout_len);
                         return 1;
@@ -544,16 +550,16 @@ lookup_keylayout(int keylayout,
                 else
                 {
                     LOG(LOG_LEVEL_WARNING,
-                        "%s:%d in table [%s] is not a valid value",
-                        key, j + 1, toml_table_key(table));
+                        "%s:%d: %s:%d is not a valid value",
+                        elem.source, elem.lineno, key, j + 1);
                 }
             }
         }
         else
         {
             LOG(LOG_LEVEL_WARNING,
-                "Key '%s' in table [%s] is neither an integer or an array",
-                key, toml_table_key(table));
+                "%s:%d: Key '%s' is neither an integer or an array",
+                datum.source, datum.lineno, key);
         }
     }
     return 0;
@@ -562,39 +568,39 @@ lookup_keylayout(int keylayout,
 /*****************************************************************************/
 /**
  * Looks up a string in a TOML table based on a key
- * @param arr TOML table
+ * @param table TOML table
  * @param key Key to look up
  * @param out Buffer for result
  * @param out_size Length of buffer for result
  * @return != 0 if a string was read
  */
 static int
-get_toml_string(const toml_table_t *arr, const char *key,
+get_toml_string(toml_datum_t table, const char *key,
                 char out[], unsigned int out_size)
 {
-    toml_datum_t datum = toml_string_in(arr, key);
-    if (datum.ok)
+    toml_datum_t datum = toml_get(table, key);
+    if (datum.type != TOML_STRING)
     {
-        strlcpy(out, datum.u.s, out_size);
-        free(datum.u.s);
+        return 0;
     }
-    return datum.ok;
+    strlcpy(out, datum.u.s, out_size);
+    return 1;
 }
 
 /*****************************************************************************/
 /**
  * Looks up an integer in a TOML table based on a key
- * @param arr TOML table
+ * @param table TOML table
  * @param key Key to look up
  * @param default_val Default to return if no match
  *
  * @return value for key, or default_val
  */
 static int
-get_toml_int(const toml_table_t *arr, const char *key, int default_val)
+get_toml_int(toml_datum_t table, const char *key, int default_val)
 {
-    toml_datum_t datum = toml_int_in(arr, key);
-    return (datum.ok) ? (int)datum.u.i : default_val;
+    toml_datum_t datum = toml_get(table, key);
+    return (datum.type == TOML_INT64) ? (int)datum.u.int64 : default_val;
 }
 
 /*****************************************************************************/
@@ -614,7 +620,7 @@ get_toml_int(const toml_table_t *arr, const char *key, int default_val)
  * @param options_size Size of the above
  */
 static void
-read_param_set(toml_table_t *table,
+read_param_set(toml_datum_t table,
                char layouts[], unsigned int layouts_size,
                char map[], unsigned int map_size,
                char model[], unsigned int model_size,
@@ -643,7 +649,7 @@ read_param_set(toml_table_t *table,
  * @param map_table_str_len      Length of above buffer
  */
 static void
-scan_overrides_kbtype_tables(toml_table_t *kb_type,
+scan_overrides_kbtype_tables(toml_datum_t kb_type,
                              struct xrdp_client_info *client_info,
                              char layouts_table_str[],
                              unsigned int layouts_table_str_len,
@@ -653,10 +659,11 @@ scan_overrides_kbtype_tables(toml_table_t *kb_type,
     int i;
     const char *key;
 
-    for (i = 0 ; (key = toml_key_in(kb_type, i)) != NULL ; ++i)
+    for (i = 0 ; i < kb_type.u.tab.size ; ++i)
     {
-        toml_table_t *subtable = toml_table_in(kb_type, key);
-        if (subtable == NULL)
+        key = kb_type.u.tab.key[i];
+        toml_datum_t subtable = kb_type.u.tab.value[i];
+        if (subtable.type != TOML_TABLE)
         {
             continue; // Guard - shouldn't happen
         }
@@ -695,23 +702,23 @@ scan_overrides_kbtype_tables(toml_table_t *kb_type,
 static void
 read_toml_config(struct xrdp_client_info *client_info,
                  const char filename[],
-                 toml_table_t *tfile)
+                 toml_datum_t tfile)
 {
     char layouts_table_str[64];
     char map_table_str[64];
     char layout_name[64];
 
-    toml_table_t *defaults;
-    toml_table_t *overrides;
-    toml_table_t *layouts_table;
-    toml_table_t *map_table;
+    toml_datum_t defaults;
+    toml_datum_t overrides;
+    toml_datum_t layouts_table;
+    toml_datum_t map_table;
 
 
     /* Step 1 - Parse the [defaults] table looking for the
      * layouts table name, the map table name, and (optionally) the
      * XKB model, variant and options
      */
-    if ((defaults = toml_table_in(tfile, "defaults")) == NULL)
+    if ((defaults = toml_get(tfile, "defaults")).type != TOML_TABLE)
     {
         LOG(LOG_LEVEL_ERROR, "Keyboard config - can't find [defaults] table");
         return;
@@ -735,10 +742,10 @@ read_toml_config(struct xrdp_client_info *client_info,
 
     // Step 2 - Now scan the [overrides] table, looking for
     // subtables
-    if ((overrides = toml_table_in(tfile, "overrides")) != NULL)
+    if ((overrides = toml_get(tfile, "overrides")).type == TOML_TABLE)
     {
-        toml_table_t *kb_type = toml_table_in(overrides, "kb_type");
-        if (kb_type != NULL)
+        toml_datum_t kb_type = toml_get(overrides, "kb_type");
+        if (kb_type.type == TOML_TABLE)
         {
             // Look for overrides on type and/or subtype
             scan_overrides_kbtype_tables(kb_type,
@@ -750,14 +757,15 @@ read_toml_config(struct xrdp_client_info *client_info,
     }
 
     /* Check we have valid layouts and map tables */
-    if ((layouts_table = toml_table_in(tfile, layouts_table_str)) == NULL)
+    if ((layouts_table = toml_get(tfile, layouts_table_str)).type !=
+            TOML_TABLE)
     {
         LOG(LOG_LEVEL_ERROR, "Can't find layouts table ['%s'] in %s",
             layouts_table_str, filename);
         return;
     }
 
-    if ((map_table = toml_table_in(tfile, map_table_str)) == NULL)
+    if ((map_table = toml_get(tfile, map_table_str)).type != TOML_TABLE)
     {
         LOG(LOG_LEVEL_ERROR, "Can't find map table ['%s'] in %s",
             map_table_str, filename);
@@ -857,26 +865,25 @@ xrdp_init_xkb_layout(struct xrdp_client_info *client_info)
     }
     else
     {
-        char errbuf[200];
-        toml_table_t *tfile = toml_parse_file(fp, errbuf, sizeof(errbuf));
+        toml_result_t result = toml_parse_file_named(fp, keyboard_cfg_file);
         fclose(fp); // No longer need this open
         fp = NULL;
 
-        if (tfile == NULL)
+        if (!result.ok)
         {
             LOG(LOG_LEVEL_ERROR,
                 "Error in keyboard config file %s - %s",
-                keyboard_cfg_file, errbuf);
+                keyboard_cfg_file, result.errmsg);
         }
         else
         {
-            read_toml_config(client_info, keyboard_cfg_file, tfile);
+            read_toml_config(client_info, keyboard_cfg_file, result.toptab);
             LOG(LOG_LEVEL_INFO, "xrdp_init_xkb_layout: model [%s] variant [%s] "
                 "layout [%s] options [%s]",
                 client_info->model, client_info->variant,
                 client_info->layout, client_info->options);
-            toml_free(tfile);
         }
+        toml_free(result);
     }
 
     // Initialise the rules and a few keycodes for xorgxrdp

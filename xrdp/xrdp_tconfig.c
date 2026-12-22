@@ -35,7 +35,7 @@
 #include "arch.h"
 #include "os_calls.h"
 #include "parse.h"
-#include "toml.h"
+#include "tomlc17.h"
 #include "ms-rdpbcgr.h"
 #include "xrdp_tconfig.h"
 #include "string_calls.h"
@@ -99,7 +99,7 @@ tconfig_codec_order_to_str(
 }
 
 static int
-tconfig_load_gfx_openh264_ct(toml_table_t *tfile, const int connection_type,
+tconfig_load_gfx_openh264_ct(toml_datum_t tfile, const int connection_type,
                              struct xrdp_tconfig_gfx_openh264_param *param)
 {
     TCLOG(LOG_LEVEL_TRACE, "[OpenH264]");
@@ -110,18 +110,18 @@ tconfig_load_gfx_openh264_ct(toml_table_t *tfile, const int connection_type,
         return 1;
     }
 
-    toml_table_t *oh264 = toml_table_in(tfile, "OpenH264");
-    if (!oh264)
+    toml_datum_t oh264 = toml_get(tfile, "OpenH264");
+    if (oh264.type != TOML_TABLE)
     {
         TCLOG(LOG_LEVEL_WARNING, "[OpenH264] OpenH264 params are not defined");
         return 1;
     }
 
-    toml_table_t *oh264_ct =
-        toml_table_in(oh264, rdpbcgr_connection_type_names[connection_type]);
+    toml_datum_t oh264_ct =
+        toml_get(oh264, rdpbcgr_connection_type_names[connection_type]);
     toml_datum_t datum;
 
-    if (!oh264_ct)
+    if (oh264_ct.type != TOML_TABLE)
     {
         TCLOG(LOG_LEVEL_WARNING, "OpenH264 params for connection type [%s] is not defined",
               rdpbcgr_connection_type_names[connection_type]);
@@ -129,10 +129,10 @@ tconfig_load_gfx_openh264_ct(toml_table_t *tfile, const int connection_type,
     }
 
     /* EnableFrameSkip */
-    datum = toml_bool_in(oh264_ct, "EnableFrameSkip");
-    if (datum.ok)
+    datum = toml_get(oh264_ct, "EnableFrameSkip");
+    if (datum.type == TOML_BOOLEAN)
     {
-        param[connection_type].EnableFrameSkip = datum.u.b;
+        param[connection_type].EnableFrameSkip = datum.u.boolean;
     }
     else if (connection_type == 0)
     {
@@ -143,10 +143,10 @@ tconfig_load_gfx_openh264_ct(toml_table_t *tfile, const int connection_type,
     }
 
     /* TargetBitrate */
-    datum = toml_int_in(oh264_ct, "TargetBitrate");
-    if (datum.ok)
+    datum = toml_get(oh264_ct, "TargetBitrate");
+    if (datum.type == TOML_INT64)
     {
-        param[connection_type].TargetBitrate = datum.u.i;
+        param[connection_type].TargetBitrate = datum.u.int64;
     }
     else if (connection_type == 0)
     {
@@ -157,10 +157,10 @@ tconfig_load_gfx_openh264_ct(toml_table_t *tfile, const int connection_type,
     }
 
     /* MaxBitrate */
-    datum = toml_int_in(oh264_ct, "MaxBitrate");
-    if (datum.ok)
+    datum = toml_get(oh264_ct, "MaxBitrate");
+    if (datum.type == TOML_INT64)
     {
-        param[connection_type].MaxBitrate = datum.u.i;
+        param[connection_type].MaxBitrate = datum.u.int64;
     }
     else if (connection_type == 0)
     {
@@ -171,10 +171,14 @@ tconfig_load_gfx_openh264_ct(toml_table_t *tfile, const int connection_type,
     }
 
     /* MaxFrameRate */
-    datum = toml_double_in(oh264_ct, "MaxFrameRate");
-    if (datum.ok)
+    datum = toml_get(oh264_ct, "MaxFrameRate");
+    if (datum.type == TOML_FP64)
     {
-        param[connection_type].MaxFrameRate = (float)datum.u.d;
+        param[connection_type].MaxFrameRate = (float)datum.u.fp64;
+    }
+    else if (datum.type == TOML_INT64)
+    {
+        param[connection_type].MaxFrameRate = (float)datum.u.int64;
     }
     else if (connection_type == 0)
     {
@@ -188,7 +192,7 @@ tconfig_load_gfx_openh264_ct(toml_table_t *tfile, const int connection_type,
 }
 
 static int
-tconfig_load_gfx_x264_ct(toml_table_t *tfile, const int connection_type,
+tconfig_load_gfx_x264_ct(toml_datum_t tfile, const int connection_type,
                          struct xrdp_tconfig_gfx_x264_param *param)
 {
     TCLOG(LOG_LEVEL_TRACE, "[x264]");
@@ -199,18 +203,18 @@ tconfig_load_gfx_x264_ct(toml_table_t *tfile, const int connection_type,
         return 1;
     }
 
-    toml_table_t *x264 = toml_table_in(tfile, "x264");
-    if (!x264)
+    toml_datum_t x264 = toml_get(tfile, "x264");
+    if (x264.type != TOML_TABLE)
     {
         TCLOG(LOG_LEVEL_WARNING, "[x264] x264 params are not defined");
         return 1;
     }
 
-    toml_table_t *x264_ct =
-        toml_table_in(x264, rdpbcgr_connection_type_names[connection_type]);
+    toml_datum_t x264_ct =
+        toml_get(x264, rdpbcgr_connection_type_names[connection_type]);
     toml_datum_t datum;
 
-    if (!x264_ct)
+    if (x264_ct.type != TOML_TABLE)
     {
         TCLOG(LOG_LEVEL_WARNING, "x264 params for connection type [%s] is not defined",
               rdpbcgr_connection_type_names[connection_type]);
@@ -218,14 +222,12 @@ tconfig_load_gfx_x264_ct(toml_table_t *tfile, const int connection_type,
     }
 
     /* preset */
-    datum = toml_string_in(x264_ct, "preset");
-    if (datum.ok)
+    datum = toml_get(x264_ct, "preset");
+    if (datum.type == TOML_STRING)
     {
         g_strncpy(param[connection_type].preset,
                   datum.u.s,
                   sizeof(param[connection_type].preset) - 1);
-        free(datum.u.s);
-        datum.u.s = NULL;
     }
     else if (connection_type == 0)
     {
@@ -239,14 +241,12 @@ tconfig_load_gfx_x264_ct(toml_table_t *tfile, const int connection_type,
     }
 
     /* tune */
-    datum = toml_string_in(x264_ct, "tune");
-    if (datum.ok)
+    datum = toml_get(x264_ct, "tune");
+    if (datum.type == TOML_STRING)
     {
         g_strncpy(param[connection_type].tune,
                   datum.u.s,
                   sizeof(param[connection_type].tune) - 1);
-        free(datum.u.s);
-        datum.u.s = NULL;
     }
     else if (connection_type == 0)
     {
@@ -260,14 +260,12 @@ tconfig_load_gfx_x264_ct(toml_table_t *tfile, const int connection_type,
     }
 
     /* profile */
-    datum = toml_string_in(x264_ct, "profile");
-    if (datum.ok)
+    datum = toml_get(x264_ct, "profile");
+    if (datum.type == TOML_STRING)
     {
         g_strncpy(param[connection_type].profile,
                   datum.u.s,
                   sizeof(param[connection_type].profile) - 1);
-        free(datum.u.s);
-        datum.u.s = NULL; // Prevent double-free warning with cppcheck 2.18.0
     }
     else if (connection_type == 0)
     {
@@ -281,10 +279,10 @@ tconfig_load_gfx_x264_ct(toml_table_t *tfile, const int connection_type,
     }
 
     /* vbv_max_bitrate */
-    datum = toml_int_in(x264_ct, "vbv_max_bitrate");
-    if (datum.ok)
+    datum = toml_get(x264_ct, "vbv_max_bitrate");
+    if (datum.type == TOML_INT64)
     {
-        param[connection_type].vbv_max_bitrate = datum.u.i;
+        param[connection_type].vbv_max_bitrate = datum.u.int64;
     }
     else if (connection_type == 0)
     {
@@ -295,10 +293,10 @@ tconfig_load_gfx_x264_ct(toml_table_t *tfile, const int connection_type,
     }
 
     /* vbv_buffer_size */
-    datum = toml_int_in(x264_ct, "vbv_buffer_size");
-    if (datum.ok)
+    datum = toml_get(x264_ct, "vbv_buffer_size");
+    if (datum.type == TOML_INT64)
     {
-        param[connection_type].vbv_buffer_size = datum.u.i;
+        param[connection_type].vbv_buffer_size = datum.u.int64;
     }
     else if (connection_type == 0)
     {
@@ -309,10 +307,10 @@ tconfig_load_gfx_x264_ct(toml_table_t *tfile, const int connection_type,
     }
 
     /* fps_num */
-    datum = toml_int_in(x264_ct, "fps_num");
-    if (datum.ok)
+    datum = toml_get(x264_ct, "fps_num");
+    if (datum.type == TOML_INT64)
     {
-        param[connection_type].fps_num = datum.u.i;
+        param[connection_type].fps_num = datum.u.int64;
     }
     else if (connection_type == 0)
     {
@@ -324,10 +322,10 @@ tconfig_load_gfx_x264_ct(toml_table_t *tfile, const int connection_type,
     }
 
     /* fps_den */
-    datum = toml_int_in(x264_ct, "fps_den");
-    if (datum.ok)
+    datum = toml_get(x264_ct, "fps_den");
+    if (datum.type == TOML_INT64)
     {
-        param[connection_type].fps_den = datum.u.i;
+        param[connection_type].fps_den = datum.u.int64;
     }
     else if (connection_type == 0)
     {
@@ -339,12 +337,12 @@ tconfig_load_gfx_x264_ct(toml_table_t *tfile, const int connection_type,
     }
 
     /* threads */
-    datum = toml_int_in(x264_ct, "threads");
-    if (datum.ok)
+    datum = toml_get(x264_ct, "threads");
+    if (datum.type == TOML_INT64)
     {
-        if (datum.u.i >= 0)
+        if (datum.u.int64 >= 0)
         {
-            param[connection_type].threads = datum.u.i;
+            param[connection_type].threads = datum.u.int64;
         }
         else
         {
@@ -368,18 +366,18 @@ tconfig_load_gfx_x264_ct(toml_table_t *tfile, const int connection_type,
     return 0;
 }
 
-static int tconfig_load_gfx_h264_encoder(toml_table_t *tfile, struct xrdp_tconfig_gfx *config)
+static int tconfig_load_gfx_h264_encoder(toml_datum_t tfile, struct xrdp_tconfig_gfx *config)
 {
     TCLOG(LOG_LEVEL_TRACE, "[codec]");
 
-    toml_table_t *codec;
+    toml_datum_t codec;
     int valid_encoder_found = 0;
 
-    if ((codec = toml_table_in(tfile, "codec")) != NULL)
+    if ((codec = toml_get(tfile, "codec")).type == TOML_TABLE)
     {
-        toml_datum_t h264_encoder = toml_string_in(codec, "h264_encoder");
+        toml_datum_t h264_encoder = toml_get(codec, "h264_encoder");
 
-        if (h264_encoder.ok)
+        if (h264_encoder.type == TOML_STRING)
         {
             if (g_strcasecmp(h264_encoder.u.s, "x264") == 0)
             {
@@ -393,8 +391,6 @@ static int tconfig_load_gfx_h264_encoder(toml_table_t *tfile, struct xrdp_tconfi
                 valid_encoder_found = 1;
                 config->h264_encoder = XTC_H264_OPENH264;
             }
-
-            free(h264_encoder.u.s);
         }
     }
 
@@ -411,7 +407,7 @@ static int tconfig_load_gfx_h264_encoder(toml_table_t *tfile, struct xrdp_tconfi
     return 0;
 }
 
-static int tconfig_load_gfx_order(toml_table_t *tfile, struct xrdp_tconfig_gfx *config)
+static int tconfig_load_gfx_order(toml_datum_t tfile, struct xrdp_tconfig_gfx *config)
 {
     char buff[64];
 
@@ -427,17 +423,17 @@ static int tconfig_load_gfx_order(toml_table_t *tfile, struct xrdp_tconfig_gfx *
 
     config->codec.codec_count = 0;
 
-    toml_table_t *codec;
-    toml_array_t *order;
+    toml_datum_t codec;
+    toml_datum_t order;
 
-    if ((codec = toml_table_in(tfile, "codec")) != NULL &&
-            (order = toml_array_in(codec, "order")) != NULL)
+    if ((codec = toml_get(tfile, "codec")).type == TOML_TABLE &&
+            (order = toml_get(codec, "order")).type == TOML_ARRAY)
     {
-        for (int i = 0; ; i++)
+        for (int i = 0; i < order.u.arr.size; i++)
         {
-            toml_datum_t datum = toml_string_at(order, i);
+            toml_datum_t datum = order.u.arr.elem[i];
 
-            if (datum.ok)
+            if (datum.type == TOML_STRING)
             {
                 if (h264_found == 0 &&
                         (g_strcasecmp(datum.u.s, "h264") == 0 ||
@@ -454,7 +450,6 @@ static int tconfig_load_gfx_order(toml_table_t *tfile, struct xrdp_tconfig_gfx *
                     config->codec.codecs[config->codec.codec_count] = XTC_RFX;
                     ++config->codec.codec_count;
                 }
-                free(datum.u.s);
             }
             else
             {
@@ -529,8 +524,8 @@ int
 tconfig_load_gfx(const char *filename, struct xrdp_tconfig_gfx *config)
 {
     FILE *fp;
-    char errbuf[200];
-    toml_table_t *tfile;
+    toml_result_t result;
+    toml_datum_t tfile;
     int rv = 0;
 
     /* Default to just RFX support. in case we can't load anything */
@@ -545,15 +540,18 @@ tconfig_load_gfx(const char *filename, struct xrdp_tconfig_gfx *config)
         return 1;
     }
 
-    if ((tfile = toml_parse_file(fp, errbuf, sizeof(errbuf))) == NULL)
+    result = toml_parse_file_named(fp, filename);
+    fclose(fp);
+    if (!result.ok)
     {
-        TCLOG(LOG_LEVEL_ERROR, "Error in GFX config file %s - %s", filename, errbuf);
-        fclose(fp);
+        TCLOG(LOG_LEVEL_ERROR, "Error in GFX config file %s - %s",
+              filename, result.errmsg);
+        toml_free(result);
         return 1;
     }
 
     TCLOG(LOG_LEVEL_INFO, "Loading GFX config file %s", filename);
-    fclose(fp);
+    tfile = result.toptab;
 
     /* Load GFX codec order */
     tconfig_load_gfx_order(tfile, config);
@@ -612,7 +610,7 @@ tconfig_load_gfx(const char *filename, struct xrdp_tconfig_gfx *config)
             rv = 1;
         }
     }
-    toml_free(tfile);
+    toml_free(result);
 
     return rv;
 }

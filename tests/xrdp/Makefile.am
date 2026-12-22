@@ -6,7 +6,7 @@ AM_CPPFLAGS = $(OPENSSL_CFLAGS) \
   -I$(top_srcdir)/libxrdp \
   -I$(top_srcdir)/common \
   -I$(top_srcdir)/xup \
-  -I$(top_srcdir)/third_party/tomlc99 \
+  -I$(top_srcdir)/third_party/tomlc17/src \
   $(IMLIB2_CFLAGS)
 
 LOG_DRIVER = env AM_TAP_AWK='$(AWK)' $(SHELL) \
@@ -83,7 +83,7 @@ test_xrdp_LDADD = \
     $(top_builddir)/librfxcodec/src/librfxencode.la \
     $(top_builddir)/libipm/libipm.la \
     $(top_builddir)/common/libcommon.la \
-    $(top_builddir)/third_party/tomlc99/libtoml.la \
+    $(top_builddir)/third_party/tomlc17/libtomlc17.la \
     $(PIXMAN_LIBS) \
     $(IMLIB2_LIBS) \
     $(OPENSSL_LIBS) \
