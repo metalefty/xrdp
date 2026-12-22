@@ -9,6 +9,7 @@ statement of all third-party components.
 
 ```
 third_party
+├── tomlc17 ······ TOML C library (MIT License)
 └── tomlc99 ······ TOML C library (MIT License)
 ```
 
